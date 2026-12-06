@@ -20,7 +20,7 @@ function CreatorQuestionsPage() {
     return (
       <AppShell>
         <div className="card-game p-6 text-center text-destructive font-semibold">
-          Accès réservé exclusivement au Creator (doctorzmit@gmail.com).
+          Accès réservé exclusivement au Creator.
         </div>
       </AppShell>
     );

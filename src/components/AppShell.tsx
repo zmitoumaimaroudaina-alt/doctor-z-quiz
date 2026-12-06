@@ -1,11 +1,14 @@
 import { Link, useNavigate } from "@tanstack/react-router";
+import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, type ReactNode } from "react";
+import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
 import { useMe } from "@/hooks/useMe";
+import { useTomatoHits } from "@/hooks/useTomatoHits";
 import { levelFromXp } from "@/lib/game";
 import { play } from "@/lib/sound";
 import { clearCurrentSession } from "@/lib/profileStore";
-import { syncOverridesFromServer } from "@/lib/questionOverrides";
+import { startRealtimeOverridesSync, syncOverridesFromServer } from "@/lib/questionOverrides";
 import { renderHeartsVisual, useHearts } from "@/lib/heartsStore";
 
 import { auth } from "@/lib/firebase";
@@ -38,13 +41,26 @@ async function logout() {
 
 export function AppShell({ children, wide = false }: { children: ReactNode; wide?: boolean }) {
   const { data: me } = useMe();
+  const qc = useQueryClient();
   const lv = levelFromXp(me?.xp ?? 0);
   const nav = useNavigate();
   const hearts = useHearts(me?.email, me?.id, !!me?.isCreator);
+  const { myTomatoState } = useTomatoHits(me?.id);
 
   useEffect(() => {
     void syncOverridesFromServer();
   }, []);
+
+  useEffect(() => {
+    if (!me?.id) return;
+    return startRealtimeOverridesSync({
+      isCreator: Boolean(me.isCreator),
+      queryClient: qc,
+      onLegacyMigrated: (count) => {
+        toast.success(`✅ تمت مزامنة ${count} تعديل رسمي وتطبيقه على جميع المتسابقين!`);
+      },
+    });
+  }, [me?.id, me?.isCreator, qc]);
 
   return (
     <div className="min-h-screen pb-24 lg:pb-0 lg:pl-64">
@@ -108,6 +124,18 @@ export function AppShell({ children, wide = false }: { children: ReactNode; wide
           </div>
           {me && (
             <div className="flex items-center gap-2">
+              {myTomatoState?.isHit && myTomatoState.latestThrowerName && (
+                <Link
+                  to="/leaderboard"
+                  title={`ضربك ${myTomatoState.latestThrowerName} بطماطم (متبقي ${myTomatoState.hoursLeft} ساعة)`}
+                  className="hidden sm:inline-flex items-center gap-1 rounded-full border border-tomato/40 bg-tomato/15 px-2.5 py-1 text-[11px] font-bold text-tomato hover:bg-tomato/25 transition"
+                >
+                  <span>🍅</span>
+                  <span className="ar max-w-[130px] truncate">
+                    ضربك {myTomatoState.latestThrowerName}
+                  </span>
+                </Link>
+              )}
               <Link
                 to="/renew-hearts"
                 title={

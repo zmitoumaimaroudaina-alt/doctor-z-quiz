@@ -2,7 +2,11 @@ import { useEffect, useState } from "react";
 import { getClientAuthToken } from "@/lib/authToken";
 import { generateClinicalExplanation } from "@/lib/medicalExplainer";
 import { getBundledKey, getBundledQuestion } from "@/lib/medicalData";
-import { getKeyOverride, getQuestionOverride } from "@/lib/questionOverrides";
+import {
+  getKeyOverride,
+  getQuestionOverride,
+  subscribeOverridesChange,
+} from "@/lib/questionOverrides";
 import { play } from "@/lib/sound";
 import type { Question } from "@/lib/queries";
 
@@ -15,6 +19,9 @@ const QUICK_PROMPTS = [
   "كيف أميز بين هذه الحالة والحالات المشابهة؟",
 ];
 
+type AiExplainQuestion = Pick<Question, "id" | "stem" | "case_text" | "options" | "pos"> &
+  Partial<Question>;
+
 export function AiExplain({
   questionId,
   selected = [],
@@ -23,7 +30,7 @@ export function AiExplain({
 }: {
   questionId: string;
   selected?: string[];
-  question?: Question;
+  question?: AiExplainQuestion;
   official?: { correct: string[]; explanation: string; note: string | null };
 }) {
   const [open, setOpen] = useState(false);
@@ -31,6 +38,11 @@ export function AiExplain({
   const [input, setInput] = useState("");
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
+  const [, setOverrideTick] = useState(0);
+
+  useEffect(() => {
+    return subscribeOverridesChange(() => setOverrideTick((t) => t + 1));
+  }, []);
 
   function resolveAuthoritativeContext() {
     const qOv = getQuestionOverride(questionId);
@@ -40,10 +52,17 @@ export function AiExplain({
 
     const effectiveQ: Question | undefined = baseQ
       ? {
-          ...baseQ,
-          ...(qOv?.stem !== undefined ? { stem: qOv.stem } : {}),
-          ...(qOv?.case_text !== undefined ? { case_text: qOv.case_text } : {}),
-          ...(qOv?.options !== undefined ? { options: qOv.options } : {}),
+          id: baseQ.id,
+          pos: baseQ.pos,
+          case_text: qOv?.case_text !== undefined ? qOv.case_text : baseQ.case_text,
+          stem: qOv?.stem !== undefined ? qOv.stem : baseQ.stem,
+          options: qOv?.options !== undefined ? qOv.options : baseQ.options,
+          source_file: baseQ.source_file ?? "",
+          source_page: baseQ.source_page ?? null,
+          source_year: baseQ.source_year ?? null,
+          needs_review: baseQ.needs_review ?? false,
+          exam_id: baseQ.exam_id ?? null,
+          course_id: baseQ.course_id ?? null,
         }
       : undefined;
 
@@ -52,6 +71,8 @@ export function AiExplain({
       explanation:
         kOv?.explanation !== undefined ? (kOv.explanation ?? "") : (baseK.explanation ?? ""),
       note: kOv?.note !== undefined ? kOv.note : (baseK.note ?? null),
+      isOverride: Boolean(kOv),
+      ...(kOv?.updated_at ? { updated_at: kOv.updated_at } : {}),
     };
 
     return { effectiveQ, effectiveOfficial, isCreatorEdited: Boolean(kOv || qOv) };
@@ -101,7 +122,13 @@ export function AiExplain({
                   },
                 }
               : {}),
-            official: authOfficial,
+            official: {
+              correct: authOfficial.correct,
+              explanation: authOfficial.explanation,
+              note: authOfficial.note,
+              isOverride: authOfficial.isOverride,
+              ...(authOfficial.updated_at ? { updated_at: authOfficial.updated_at } : {}),
+            },
           }),
         });
 

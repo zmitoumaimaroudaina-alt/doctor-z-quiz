@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
@@ -12,11 +12,11 @@ import {
   getRawBundledQuestion,
 } from "@/lib/medicalData";
 import {
-  clearManualQuestionCorrection,
+  deleteOverrideFromFirestore,
+  forceSyncCreatorLegacyOverrides,
   getOverridesStore,
-  saveManualQuestionCorrection,
-  syncDeleteCorrectionToServer,
-  syncSaveCorrectionToServer,
+  saveOverrideToFirestore,
+  subscribeOverridesChange,
 } from "@/lib/questionOverrides";
 import type { Option } from "@/lib/queries";
 import { play } from "@/lib/sound";
@@ -51,6 +51,13 @@ export function CreatorQuestionEditor({
   const [sourceFilter, setSourceFilter] = useState<string>("all");
   const [limit, setLimit] = useState(35);
   const [tick, setTick] = useState(0);
+  const [syncingAll, setSyncingAll] = useState(false);
+
+  useEffect(() => {
+    return subscribeOverridesChange(() => {
+      setTick((t) => t + 1);
+    });
+  }, []);
 
   const exams = useMemo(() => getBundledExams(), []);
   const courses = useMemo(() => getBundledCourses(), []);
@@ -216,13 +223,36 @@ export function CreatorQuestionEditor({
               لتحديث الحل الرسمي فوراً.
             </p>
           </div>
-          <div className="flex flex-wrap gap-1.5 text-xs">
+          <div className="flex flex-wrap items-center gap-1.5 text-xs">
             <span className="rounded-full bg-card border px-2.5 py-1 font-semibold">
               ✏️ معدّلة يدوياً: {modifiedCount}
             </span>
             <span className="rounded-full bg-warning/20 border border-warning/40 px-2.5 py-1 font-semibold">
               ⚠️ تحتاج مراجعة: {reviewCount}
             </span>
+            <button
+              type="button"
+              disabled={syncingAll}
+              onClick={async () => {
+                setSyncingAll(true);
+                try {
+                  const synced = await forceSyncCreatorLegacyOverrides();
+                  triggerRefresh();
+                  if (synced > 0) {
+                    toast.success(`✅ تمت مزامنة ${synced} تعديل قديم وتطبيقها على كل المتسابقين!`);
+                  } else {
+                    toast.success("✅ كل تعديلاتك محفوظة ومطبّقة بالفعل لدى جميع المتسابقين!");
+                  }
+                } catch {
+                  toast.error("تعذر إتمام المزامنة. تحقق من اتصالك.");
+                } finally {
+                  setSyncingAll(false);
+                }
+              }}
+              className="rounded-full border border-primary/40 bg-primary/10 px-3 py-1 font-bold text-primary hover:bg-primary/20 transition disabled:opacity-60"
+            >
+              {syncingAll ? "جاري التعميم…" : "☁️ تعميم التعديلات للجميع"}
+            </button>
           </div>
         </div>
 
@@ -391,13 +421,17 @@ function QuestionItemEditor({
       note: note.trim() || null,
     };
 
-    // 1. Save immediately in local question overrides store (instant across all bundled exams/courses/AI)
-    saveManualQuestionCorrection(item.id, qPatch, kPatch);
+    // 1. Save authoritatively to Firestore (real-time for all contestants) + local cache + server API
+    try {
+      await saveOverrideToFirestore(item.id, qPatch, kPatch);
+    } catch (error) {
+      setSaving(false);
+      console.error("Failed to persist override in Firestore:", error);
+      toast.error("تعذر حفظ التعديل في قاعدة البيانات. تحقق من صلاحيات المالك والإنترنت.");
+      return;
+    }
 
-    // 2. Persist on server overrides store for global & AI explanation consistency
-    await syncSaveCorrectionToServer(item.id, qPatch, kPatch);
-
-    // 3. Also sync to Supabase / mockClient DB if present
+    // 2. Also sync to Supabase / mockClient DB if present
     try {
       await supabase.from("questions").update(qPatch).eq("id", item.id);
 
@@ -406,18 +440,23 @@ function QuestionItemEditor({
         ...kPatch,
       });
     } catch {
-      // local & server file overrides already saved
+      // Firestore & local overrides already saved
     }
 
     setSaving(false);
     play("reward");
-    toast.success(`✅ تم حفظ التصحيح الرسمي: [${cleanCorrect.join(", ")}]`);
+    toast.success(`✅ تم حفظ وتعميم الحل الرسمي للجميع: [${cleanCorrect.join(", ")}]`);
     onSaved();
   }
 
   async function handleReset() {
-    clearManualQuestionCorrection(item.id);
-    await syncDeleteCorrectionToServer(item.id);
+    try {
+      await deleteOverrideFromFirestore(item.id);
+    } catch (error) {
+      console.error("Failed to reset override in Firestore:", error);
+      toast.error("تعذر استرجاع الأصل من قاعدة البيانات.");
+      return;
+    }
     const rawQ = getRawBundledQuestion(item.id);
     const rawK = getRawBundledKey(item.id);
     if (rawQ) {
@@ -430,7 +469,7 @@ function QuestionItemEditor({
     setExpl(rawK.explanation ?? "");
     setNote(rawK.note ?? "");
     play("click");
-    toast.info("تم استرجاع نص وحل السؤال الأصلي.");
+    toast.info("تم استرجاع نص وحل السؤال الأصلي وتعميمه للجميع.");
     onSaved();
   }
 

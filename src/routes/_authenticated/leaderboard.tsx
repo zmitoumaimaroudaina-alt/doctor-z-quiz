@@ -8,7 +8,7 @@ import { AppShell, PageTitle } from "@/components/AppShell";
 import { Avatar, type AvatarConfig } from "@/components/Avatar";
 import { useMe } from "@/hooks/useMe";
 import { useTomatoHits } from "@/hooks/useTomatoHits";
-import { isGoogleAuthUser, throwTomatoHit } from "@/lib/studentService";
+import { isCreatorEmail, isGoogleAuthUser, throwTomatoHit } from "@/lib/studentService";
 import { play } from "@/lib/sound";
 
 export type StudentRow = {
@@ -85,7 +85,7 @@ function Leaderboard() {
             score: Number(data.score ?? 0),
             xp: Number(data.xp ?? 0),
             rnk: index++,
-            isCreator: String(data.email || "").toLowerCase() === "doctorzmit@gmail.com",
+            isCreator: isCreatorEmail(String(data.email || "")),
           });
         });
         setRows(list);
@@ -237,6 +237,13 @@ function Leaderboard() {
                 <span>🍅</span>
                 <span>{tomatoCount}</span>
               </div>
+              {isHit && tomatoState?.latestThrowerName && (
+                <div className="mt-1 max-w-full truncate text-[10px] font-semibold text-tomato">
+                  {isMe
+                    ? `ضربك: ${tomatoState.latestThrowerName}`
+                    : `من: ${tomatoState.latestThrowerName}`}
+                </div>
+              )}
               {!isMe &&
                 (canThrowTomato ? (
                   <button
@@ -332,11 +339,14 @@ function Leaderboard() {
                               </span>
                             )}
                           </div>
-                          <div className="text-[11px] text-muted-foreground flex items-center gap-1.5">
+                          <div className="text-[11px] text-muted-foreground flex flex-wrap items-center gap-1.5">
                             <span>{r.xp} XP</span>
                             {isHit && (
                               <span className="text-tomato font-semibold">
                                 · ملطخ ({hoursLeft}س)
+                                {tomatoState?.latestThrowerName
+                                  ? ` · ${isMe ? "ضربك" : "من"}: ${tomatoState.latestThrowerName}`
+                                  : ""}
                               </span>
                             )}
                           </div>

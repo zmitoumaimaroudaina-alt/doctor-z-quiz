@@ -21,6 +21,8 @@ const Body = z.object({
       correct: z.array(z.string()),
       explanation: z.string().nullable().optional(),
       note: z.string().nullable().optional(),
+      isOverride: z.boolean().optional(),
+      updated_at: z.string().optional(),
     })
     .optional(),
 });
@@ -144,35 +146,36 @@ export const Route = createFileRoute("/api/ai-explain")({
 
         if (!q || !k) return new Response("Not found", { status: 404 });
 
-        // Merge authoritative server-side creator override if present (ensures creator edits ALWAYS win when client didn't pass them or was stale)
+        // Merge server-side override when client didn't pass a newer Firestore override
         const serverOverrides = await readServerOverrides();
         const ovQ = serverOverrides.questions[questionId];
         const ovK = serverOverrides.keys[questionId];
-        if (ovQ) {
+        const clientHasNewerOverride = Boolean(
+          bodyK?.isOverride &&
+          bodyK.correct.length > 0 &&
+          (!ovK?.updated_at || (bodyK.updated_at && bodyK.updated_at >= ovK.updated_at)),
+        );
+        if (ovQ && !clientHasNewerOverride) {
           q = {
             stem: ovQ.stem ?? q.stem,
             case_text: ovQ.case_text !== undefined ? ovQ.case_text : q.case_text,
             options: ovQ.options ?? q.options,
           };
         }
-        if (ovK && !bodyK) {
-          k = {
-            correct: ovK.correct && ovK.correct.length > 0 ? ovK.correct : k.correct,
-            explanation: ovK.explanation !== undefined ? ovK.explanation : k.explanation,
-            note: ovK.note !== undefined ? ovK.note : k.note,
-          };
-        } else if (
-          ovK &&
-          bodyK &&
-          ovK.correct &&
-          ovK.correct.length > 0 &&
-          bodyK.correct.length === 0
-        ) {
-          k = {
-            correct: ovK.correct,
-            explanation: ovK.explanation !== undefined ? ovK.explanation : k.explanation,
-            note: ovK.note !== undefined ? ovK.note : k.note,
-          };
+        if (ovK && !clientHasNewerOverride) {
+          if (ovK.correct && ovK.correct.length > 0) {
+            k = {
+              correct: ovK.correct,
+              explanation: ovK.explanation !== undefined ? ovK.explanation : k.explanation,
+              note: ovK.note !== undefined ? ovK.note : k.note,
+            };
+          } else {
+            k = {
+              correct: k.correct,
+              explanation: ovK.explanation !== undefined ? ovK.explanation : k.explanation,
+              note: ovK.note !== undefined ? ovK.note : k.note,
+            };
+          }
         }
 
         const normalizedCorrect = [...new Set(k.correct.map((c) => c.trim().toUpperCase()))].sort();

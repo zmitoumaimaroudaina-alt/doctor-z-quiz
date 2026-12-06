@@ -8,7 +8,12 @@ import { AppShell, PageTitle } from "@/components/AppShell";
 import { CreatorQuestionEditor } from "@/components/CreatorQuestionEditor";
 import { useMe } from "@/hooks/useMe";
 import { renderHeartsVisual } from "@/lib/heartsStore";
-import { adminSetStudentHearts, INITIAL_HEARTS, MAX_HEARTS_CAP } from "@/lib/studentService";
+import {
+  adminSetStudentHearts,
+  INITIAL_HEARTS,
+  isCreatorEmail,
+  MAX_HEARTS_CAP,
+} from "@/lib/studentService";
 import { play } from "@/lib/sound";
 
 export const Route = createFileRoute("/_authenticated/admin")({
@@ -97,7 +102,7 @@ function Students() {
           };
           if (data.migrated === true) return;
           const email = String(data.email || "").toLowerCase();
-          if (email === "doctorzmit@gmail.com") return;
+          if (isCreatorEmail(email)) return;
           if (!data.uid || !data.name) return;
           list.push({
             id: d.id,

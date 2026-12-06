@@ -7,6 +7,7 @@ import { auth, db, logFirestoreError, OperationType } from "@/lib/firebase";
 import type { AvatarConfig } from "@/components/Avatar";
 import {
   INITIAL_HEARTS,
+  isCreatorEmail,
   isGoogleAuthUser,
   isLegacyPasswordOnlyUser,
   LEGACY_MIGRATION_MESSAGE,
@@ -49,7 +50,7 @@ type StudentRawDoc = {
 function mapUserAndDoc(currentUser: User, data?: StudentRawDoc): Me {
   const uid = currentUser.uid;
   const email = (currentUser.email || "").toLowerCase();
-  const isDoctorZ = email === "doctorzmit@gmail.com";
+  const isDoctorZ = isCreatorEmail(email);
   const xp = Number(data?.xp ?? 0);
   const score = Number(data?.score ?? 0);
   const heartsRaw = data?.hearts;

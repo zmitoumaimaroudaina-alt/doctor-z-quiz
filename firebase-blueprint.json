@@ -63,6 +63,20 @@
         "reactionsUsers": { "type": "object" }
       },
       "required": ["sender", "senderId", "body", "kind"]
+    },
+    "QuestionOverride": {
+      "title": "QuestionOverride",
+      "description": "Creator-authored official corrections for medical questions and official answer keys synced globally to all contestants",
+      "type": "object",
+      "properties": {
+        "questionId": { "type": "string", "maxLength": 128 },
+        "question": { "type": ["object", "null"] },
+        "key": { "type": ["object", "null"] },
+        "updatedAt": { "type": ["object", "string", "null"] },
+        "updated_at": { "type": ["string", "null"], "maxLength": 64 },
+        "updatedBy": { "type": "string", "maxLength": 128 }
+      },
+      "required": ["questionId", "updatedBy"]
     }
   },
   "firestore": {
@@ -77,6 +91,10 @@
     "/messages/{messageId}": {
       "schema": "Message",
       "description": "Discussion messages collection"
+    },
+    "/question_overrides/{questionId}": {
+      "schema": "QuestionOverride",
+      "description": "Global creator official question & answer key overrides"
     }
   }
 }

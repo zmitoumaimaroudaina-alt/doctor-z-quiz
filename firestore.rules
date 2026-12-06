@@ -274,5 +274,43 @@ service cloud.firestore {
       allow delete: if isGoogleAuth()
         && (existing().senderId == request.auth.uid || isCreatorAdmin());
     }
+
+    // Validation Blueprint: Creator Question & Official Answer Overrides
+    function isValidQuestionOverride(data, questionId) {
+      return data.keys().hasAll(['questionId', 'updatedBy'])
+        && data.keys().hasOnly(['questionId', 'question', 'key', 'updatedAt', 'updated_at', 'updatedBy'])
+        && data.questionId is string && isValidId(data.questionId) && data.questionId == questionId
+        && data.updatedBy is string && data.updatedBy == request.auth.uid
+        && (!('updated_at' in data) || data.updated_at == null || (data.updated_at is string && data.updated_at.size() <= 64))
+        && (!('question' in data) || data.question == null || (
+          data.question is map
+          && data.question.keys().hasOnly(['stem', 'case_text', 'options', 'needs_review', 'review_reason', 'updated_at'])
+          && (!('stem' in data.question) || (data.question.stem is string && data.question.stem.size() <= 5000))
+          && (!('case_text' in data.question) || data.question.case_text == null || (data.question.case_text is string && data.question.case_text.size() <= 10000))
+          && (!('options' in data.question) || (data.question.options is list && data.question.options.size() <= 10))
+          && (!('needs_review' in data.question) || data.question.needs_review is bool)
+          && (!('review_reason' in data.question) || data.question.review_reason == null || (data.question.review_reason is string && data.question.review_reason.size() <= 500))
+        ))
+        && (!('key' in data) || data.key == null || (
+          data.key is map
+          && data.key.keys().hasOnly(['correct', 'explanation', 'note', 'updated_at'])
+          && (!('correct' in data.key) || (
+            data.key.correct is list
+            && data.key.correct.size() >= 1
+            && data.key.correct.size() <= 5
+            && data.key.correct.hasOnly(['A', 'B', 'C', 'D', 'E'])
+          ))
+          && (!('explanation' in data.key) || data.key.explanation == null || (data.key.explanation is string && data.key.explanation.size() <= 5000))
+          && (!('note' in data.key) || data.key.note == null || (data.key.note is string && data.key.note.size() <= 2000))
+        ));
+    }
+
+    match /question_overrides/{questionId} {
+      allow read: if isGoogleAuth();
+      allow create, update: if isCreatorAdmin()
+        && isValidId(questionId)
+        && isValidQuestionOverride(incoming(), questionId);
+      allow delete: if isCreatorAdmin() && isValidId(questionId);
+    }
   }
 }

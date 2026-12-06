@@ -22,6 +22,13 @@ import type { AvatarConfig } from "@/components/Avatar";
 export const LEGACY_MIGRATION_MESSAGE =
   "تم تحديث نظام الدخول، يرجى إعادة التسجيل بحساب Google للمتابعة";
 
+export const CREATOR_EMAILS = ["doctorzmit@gmail.com", "zmitoumaimaroudaina@gmail.com"] as const;
+
+export function isCreatorEmail(email: string | null | undefined): boolean {
+  const clean = (email || "").trim().toLowerCase();
+  return CREATOR_EMAILS.includes(clean as (typeof CREATOR_EMAILS)[number]);
+}
+
 export const INITIAL_HEARTS = 2;
 export const MAX_HEARTS_CAP = 5;
 export const DHIKR_TARGET = 10;

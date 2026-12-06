@@ -3,13 +3,17 @@ import { createFileRoute, Link } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { AppShell, PageTitle } from "@/components/AppShell";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Practice } from "@/components/Practice";
 import { Button } from "@/components/ui/button";
 import type { Question } from "@/lib/queries";
 import { AiExplain } from "@/components/AiExplain";
 import { evaluateQuestionAnswer, getBundledExam, getBundledKey } from "@/lib/medicalData";
-import { getKeyOverride, getQuestionOverride } from "@/lib/questionOverrides";
+import {
+  getKeyOverride,
+  getQuestionOverride,
+  subscribeOverridesChange,
+} from "@/lib/questionOverrides";
 
 export const Route = createFileRoute("/_authenticated/erreurs/$attemptId")({
   head: () =>
@@ -23,8 +27,14 @@ export const Route = createFileRoute("/_authenticated/erreurs/$attemptId")({
 function Erreurs() {
   const { attemptId } = Route.useParams();
   const [retry, setRetry] = useState(false);
+  const [overrideTick, setOverrideTick] = useState(0);
+
+  useEffect(() => {
+    return subscribeOverridesChange(() => setOverrideTick((t) => t + 1));
+  }, []);
+
   const { data } = useQuery({
-    queryKey: ["review", attemptId],
+    queryKey: ["review", attemptId, overrideTick],
     queryFn: async () => {
       if (!attemptId.startsWith("local_exam_")) {
         try {

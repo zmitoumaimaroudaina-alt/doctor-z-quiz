@@ -9,13 +9,14 @@ import { Avatar } from "@/components/Avatar";
 import { QuestionCard } from "@/components/QuestionCard";
 import { useMe, useRefreshMe } from "@/hooks/useMe";
 import { fetchMistakesFor, type Question } from "@/lib/queries";
-import { fmtTime, moodFrom, EXAM_DURATION_SECONDS, examSecondsLeft } from "@/lib/game";
+import { fmtTime, EXAM_DURATION_SECONDS, examSecondsLeft } from "@/lib/game";
 import {
   evaluateQuestionAnswer,
   getBundledExam,
   normalizeExamTitle,
   recordQuestionMistake,
 } from "@/lib/medicalData";
+import { getQuestionOverride, subscribeOverridesChange } from "@/lib/questionOverrides";
 import { recordChallengeParticipation } from "@/lib/leaderboardStore";
 import { saveProfileDurable } from "@/lib/profileStore";
 import { play } from "@/lib/sound";
@@ -47,10 +48,14 @@ function Play() {
   const storeKey = `zqcm-ans-${attemptId}`;
   const [answers, setAnswers] = useState<Record<string, string[]>>({});
   const [left, setLeft] = useState(LIMIT);
-  const [streak, setStreak] = useState(0);
   const [submitting, setSubmitting] = useState(false);
+  const [confirmIncomplete, setConfirmIncomplete] = useState(false);
+  const [, setOverrideTick] = useState(0);
   const submitted = useRef(false);
-  const verdicts = useRef<Record<string, boolean>>({});
+
+  useEffect(() => {
+    return subscribeOverridesChange(() => setOverrideTick((t) => t + 1));
+  }, []);
 
   const { data, isLoading, isError, error } = useQuery({
     queryKey: ["play", attemptId],
@@ -142,6 +147,24 @@ function Play() {
   const submit = useCallback(
     async (auto = false) => {
       if (submitted.current) return;
+
+      const qs = data?.qs || [];
+      if (!auto && qs.length > 0 && !confirmIncomplete) {
+        const firstUnanswered = qs.find((item) => !answers[item.id]?.length);
+        if (firstUnanswered) {
+          const remaining = qs.filter((item) => !answers[item.id]?.length).length;
+          setConfirmIncomplete(true);
+          toast.warning(
+            `⚠️ حاول الإجابة على جميع الأسئلة أولاً (متبقي ${remaining} سؤال) قبل إظهار النتيجة والحلول، أو اضغط تسليم مرة أخرى للتأكيد.`,
+            { duration: 5000 },
+          );
+          document
+            .getElementById(`q-${firstUnanswered.id}`)
+            ?.scrollIntoView({ behavior: "smooth", block: "center" });
+          return;
+        }
+      }
+
       submitted.current = true;
       setSubmitting(true);
       play("submit");
@@ -158,7 +181,6 @@ function Play() {
         }
       }
 
-      const qs = data?.qs || [];
       let correctCount = 0;
       let wrongCount = 0;
       for (const item of qs) {
@@ -175,7 +197,7 @@ function Play() {
       const unansweredCount = Math.max(0, qs.length - correctCount - wrongCount);
       const score20 = qs.length > 0 ? (correctCount / qs.length) * 20 : 0;
 
-      // Save updated answers in local attempt for error review
+      // Save updated answers in local attempt for error & full review
       try {
         const prevLocal = JSON.parse(localStorage.getItem(`attempt_${attemptId}`) || "{}");
         localStorage.setItem(
@@ -222,8 +244,8 @@ function Play() {
 
         try {
           await addStudentScore(me.id, Math.round(score20), correctCount * 10);
-        } catch (error) {
-          console.error("Failed to update student score in Firestore:", error);
+        } catch (err) {
+          console.error("Failed to update student score in Firestore:", err);
         }
       }
 
@@ -239,7 +261,7 @@ function Play() {
       if (auto) toast("⏰ Temps écoulé — copie soumise automatiquement");
       nav({ to: "/results/$attemptId", params: { attemptId } });
     },
-    [attemptId, data, left, me, nav, refreshMe, storeKey],
+    [answers, attemptId, confirmIncomplete, data, left, me, nav, refreshMe, storeKey],
   );
 
   useEffect(() => {
@@ -266,9 +288,11 @@ function Play() {
   async function toggle(q: Question, k: string) {
     const cur = answers[q.id] ?? [];
     const next = cur.includes(k) ? cur.filter((x) => x !== k) : [...cur, k].sort();
+    // Play neutral selection feedback only; keep official solution hidden until full exam submission
     play(cur.length ? "change" : "select");
     const all = { ...answers, [q.id]: next };
     setAnswers(all);
+    setConfirmIncomplete(false);
     localStorage.setItem(storeKey, JSON.stringify(all));
 
     const isLocalAttempt = attemptId.startsWith("local_exam_");
@@ -290,35 +314,11 @@ function Play() {
         });
         if (saveError) {
           toast.error("Réponse non enregistrée : vérifie la connexion.");
-          return;
         }
       } catch {
         // fallback locally
       }
     }
-
-    if (!next.length) return;
-    let ok = false;
-    if (!isLocalAttempt) {
-      try {
-        const { data: r } = await supabase.rpc("check_answer", {
-          _q: q.id,
-          _sel: next,
-          _record: false,
-        });
-        ok = !!(r as { correct?: boolean } | null)?.correct;
-      } catch {
-        ok = evaluateQuestionAnswer(q.id, next).correct;
-      }
-    } else {
-      ok = evaluateQuestionAnswer(q.id, next).correct;
-    }
-
-    const prev = verdicts.current[q.id];
-    verdicts.current[q.id] = ok;
-    if (prev === ok) return;
-    setStreak((s) => (ok ? (s > 0 ? s + 1 : 1) : s < 0 ? s - 1 : -1));
-    play(ok ? "happy" : "sad");
   }
 
   if (isLoading) {
@@ -333,16 +333,19 @@ function Play() {
     );
   }
 
-  const mood = moodFrom(streak);
-  const answered = Object.values(answers).filter((v) => v.length).length;
-  const moodText =
-    {
-      neutral: "Concentré·e 🧐",
-      happy: "Bien joué ! 😊",
-      veryHappy: "En feu !! 🔥🤩",
-      sad: "Hmm… 😕",
-      angry: "Grrr ! 😤",
-    }[mood] || "Concentré·e 🧐";
+  const effectiveQuestions = data.qs.map((rawQ) => {
+    const qOv = getQuestionOverride(rawQ.id);
+    if (!qOv) return rawQ;
+    return {
+      ...rawQ,
+      ...(qOv.stem !== undefined ? { stem: qOv.stem } : {}),
+      ...(qOv.case_text !== undefined ? { case_text: qOv.case_text } : {}),
+      ...(qOv.options !== undefined ? { options: qOv.options } : {}),
+    };
+  });
+
+  const answered = effectiveQuestions.filter((q) => (answers[q.id]?.length ?? 0) > 0).length;
+  const remainingCount = Math.max(0, effectiveQuestions.length - answered);
 
   return (
     <div className="min-h-screen">
@@ -351,22 +354,31 @@ function Play() {
           <div>
             <h1 className="font-display font-bold">{data.exam?.title}</h1>
             <p className="text-xs text-muted-foreground">
-              {answered}/{data.qs.length} réponses
+              {answered}/{effectiveQuestions.length} réponses
+              {remainingCount > 0 ? ` · متبقي ${remainingCount}` : " · مكتمل ✓"}
             </p>
           </div>
           <div className="flex items-center gap-2">
-            <Avatar config={me?.avatar} mood={mood} size={48} />
+            <Avatar config={me?.avatar} mood="neutral" size={48} />
             <div>
               <strong className={left < 300 ? "text-destructive" : "text-primary"}>
                 {fmtTime(left)}
               </strong>
-              <p className="text-xs">{moodText}</p>
+              <p className="text-xs">Concentré·e 🧐</p>
             </div>
           </div>
         </div>
       </header>
       <main className="mx-auto max-w-3xl space-y-4 px-4 py-6">
-        {data.qs.map((q) => (
+        <div
+          dir="rtl"
+          className="rounded-2xl border border-primary/25 bg-primary/5 px-4 py-2.5 text-xs font-semibold text-primary"
+        >
+          🔒 وضع الامتحان الكامل: لن تظهر الحلول أو التقييم حتى تجيب على الأسئلة وتُنهي الامتحان،
+          وستجد جميع الحلول والأخطاء في النتيجة النهائية.
+        </div>
+
+        {effectiveQuestions.map((q) => (
           <QuestionCard
             key={q.id}
             q={q}
@@ -375,8 +387,23 @@ function Play() {
             onToggle={(k) => void toggle(q, k)}
           />
         ))}
-        <Button disabled={submitting} onClick={() => void submit()} className="w-full">
-          {submitting ? "Enregistrement…" : "Terminer et enregistrer"}
+
+        {confirmIncomplete && remainingCount > 0 && (
+          <div
+            dir="rtl"
+            className="rounded-2xl border-2 border-amber-400/70 bg-amber-50 p-3 text-center text-xs font-bold text-amber-900"
+          >
+            ⚠️ لم تجب بعد على {remainingCount} سؤالاً. يمكنك إكمالها أو الضغط على الزر أدناه مجدداً
+            للتسليم وعرض النتيجة والحلول.
+          </div>
+        )}
+
+        <Button disabled={submitting} onClick={() => void submit(false)} className="w-full">
+          {submitting
+            ? "Enregistrement…"
+            : confirmIncomplete && remainingCount > 0
+              ? `تأكيد التسليم الآن وعرض النتيجة والحلول (${answered}/${effectiveQuestions.length})`
+              : "Terminer et voir les résultats · إنهاء وعرض النتائج والحلول"}
         </Button>
       </main>
     </div>
