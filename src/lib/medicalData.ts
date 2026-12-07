@@ -25,6 +25,8 @@ export type MedicalExam = {
   n: number;
   subject_label?: string;
   exam_subjects: { subject_id: number }[];
+  is_subject_exam?: boolean;
+  subject_id?: number;
 };
 
 export type MedicalKey = {
@@ -173,7 +175,7 @@ for (const rawQ of exam2025Data.questions) {
   };
 }
 
-// 1) In QCM Examens: 2025 is ONE complete 60-minute exam containing ALL 70 questions across all subjects
+// 1) In QCM Examens (Par Année): 2025 is ONE complete 60-minute exam containing ALL 70 questions across all subjects
 baseQuestionsByExamMap["exam-uei1-2025"] = exam2025Questions;
 
 const exam2025Full: MedicalExam = {
@@ -185,6 +187,7 @@ const exam2025Full: MedicalExam = {
   sort: 0,
   n: exam2025Questions.length,
   subject_label: "Toutes les matières (70 QCM · 60 min)",
+  is_subject_exam: false,
   exam_subjects: [
     { subject_id: 1 },
     { subject_id: 2 },
@@ -195,7 +198,7 @@ const exam2025Full: MedicalExam = {
   ],
 };
 
-// 2) In QCM par Cours / Matière: keep 2025 divided cleanly by subject as courses
+// 2) In QCM par Cours: keep 2025 divided cleanly by subject as courses
 const exam2025SubjectCourses: MedicalCourse[] = Object.values(SUBJECT_2025_MAP).map((info, idx) => {
   const courseId = `course-uei1-2025-${info.slug}`;
   const qs = exam2025BySubjectSlug.get(info.slug) ?? [];
@@ -212,19 +215,253 @@ const exam2025SubjectCourses: MedicalCourse[] = Object.values(SUBJECT_2025_MAP).
 
 const coursesList: MedicalCourse[] = [...exam2025SubjectCourses, ...baseCourses];
 
-// Normalize all pre-existing year exams under the requested unified title
+// 3) In QCM Examens (Par Matière): Dedicated subject-separated exams for 2025
+const exam2025SubjectExams: MedicalExam[] = Object.values(SUBJECT_2025_MAP).map((info, idx) => {
+  const examId = `exam-2025-subject-${info.id}`;
+  const qs = (exam2025BySubjectSlug.get(info.slug) ?? []).map((q, qIdx) => ({
+    ...q,
+    pos: qIdx + 1,
+    exam_id: examId,
+    subject_id: info.id,
+  }));
+  baseQuestionsByExamMap[examId] = qs;
+  return {
+    id: examId,
+    title: `${info.label} — Examen 2025`,
+    unit: `${info.label} (2025)`,
+    year: 2025,
+    source_file: exam2025Data.exam,
+    sort: idx + 1,
+    n: qs.length,
+    subject_label: `${info.label} (${qs.length} QCM)`,
+    is_subject_exam: true,
+    subject_id: info.id,
+    exam_subjects: [{ subject_id: info.id }],
+  };
+});
+
+// Normalize all pre-existing full year exams (all subjects combined)
 const existingExamsNormalized: MedicalExam[] = (medicalData.exams as MedicalExam[]).map(
   (ex, i) => ({
     ...ex,
     title: `${UNIFIED_EXAM_NAME} — ${ex.year}`,
     unit: UNIFIED_EXAM_NAME,
     sort: 10 + i,
+    is_subject_exam: false,
+    subject_label: "Toutes les matières (examen complet)",
+    exam_subjects: [
+      { subject_id: 1 },
+      { subject_id: 2 },
+      { subject_id: 3 },
+      { subject_id: 4 },
+      { subject_id: 5 },
+      { subject_id: 9 },
+    ],
   }),
 );
 
-const examsList: MedicalExam[] = [exam2025Full, ...existingExamsNormalized].sort(
-  (a, b) => b.year - a.year || a.sort - b.sort,
-);
+// 4) In QCM Examens (Par Matière): Dedicated subject-separated exams for 2024, 2023, 2022, 2021
+const OLDER_EXAM_SLICES: Array<{
+  year: number;
+  baseExamId: string;
+  subject_id: number;
+  label: string;
+  from: number;
+  to: number;
+}> = [
+  // 2024 (bd527cfb-de08-5010-b8c6-b505a6cc7e02)
+  {
+    year: 2024,
+    baseExamId: "bd527cfb-de08-5010-b8c6-b505a6cc7e02",
+    subject_id: 3,
+    label: "Sémiologie",
+    from: 0,
+    to: 25,
+  },
+  {
+    year: 2024,
+    baseExamId: "bd527cfb-de08-5010-b8c6-b505a6cc7e02",
+    subject_id: 4,
+    label: "Psychologie Médicale",
+    from: 26,
+    to: 29,
+  },
+  {
+    year: 2024,
+    baseExamId: "bd527cfb-de08-5010-b8c6-b505a6cc7e02",
+    subject_id: 2,
+    label: "Physiopathologie",
+    from: 30,
+    to: 41,
+  },
+  {
+    year: 2024,
+    baseExamId: "bd527cfb-de08-5010-b8c6-b505a6cc7e02",
+    subject_id: 5,
+    label: "Radiologie",
+    from: 42,
+    to: 50,
+  },
+  {
+    year: 2024,
+    baseExamId: "bd527cfb-de08-5010-b8c6-b505a6cc7e02",
+    subject_id: 1,
+    label: "Biochimie",
+    from: 51,
+    to: 59,
+  },
+
+  // 2023 (1102180d-4a86-5fbd-bcba-a0861b89e403)
+  {
+    year: 2023,
+    baseExamId: "1102180d-4a86-5fbd-bcba-a0861b89e403",
+    subject_id: 3,
+    label: "Sémiologie",
+    from: 0,
+    to: 27,
+  },
+  {
+    year: 2023,
+    baseExamId: "1102180d-4a86-5fbd-bcba-a0861b89e403",
+    subject_id: 4,
+    label: "Psychologie Médicale",
+    from: 28,
+    to: 31,
+  },
+  {
+    year: 2023,
+    baseExamId: "1102180d-4a86-5fbd-bcba-a0861b89e403",
+    subject_id: 5,
+    label: "Radiologie",
+    from: 32,
+    to: 37,
+  },
+  {
+    year: 2023,
+    baseExamId: "1102180d-4a86-5fbd-bcba-a0861b89e403",
+    subject_id: 2,
+    label: "Physiopathologie",
+    from: 38,
+    to: 51,
+  },
+  {
+    year: 2023,
+    baseExamId: "1102180d-4a86-5fbd-bcba-a0861b89e403",
+    subject_id: 1,
+    label: "Biochimie",
+    from: 52,
+    to: 56,
+  },
+
+  // 2022 (b2b192f1-8122-5589-a5fc-9e0048f9b58a)
+  {
+    year: 2022,
+    baseExamId: "b2b192f1-8122-5589-a5fc-9e0048f9b58a",
+    subject_id: 3,
+    label: "Sémiologie",
+    from: 0,
+    to: 53,
+  },
+  {
+    year: 2022,
+    baseExamId: "b2b192f1-8122-5589-a5fc-9e0048f9b58a",
+    subject_id: 5,
+    label: "Radiologie",
+    from: 54,
+    to: 59,
+  },
+  {
+    year: 2022,
+    baseExamId: "b2b192f1-8122-5589-a5fc-9e0048f9b58a",
+    subject_id: 2,
+    label: "Physiopathologie",
+    from: 60,
+    to: 75,
+  },
+  {
+    year: 2022,
+    baseExamId: "b2b192f1-8122-5589-a5fc-9e0048f9b58a",
+    subject_id: 1,
+    label: "Biochimie",
+    from: 76,
+    to: 88,
+  },
+  {
+    year: 2022,
+    baseExamId: "b2b192f1-8122-5589-a5fc-9e0048f9b58a",
+    subject_id: 4,
+    label: "Psychologie Médicale",
+    from: 89,
+    to: 95,
+  },
+
+  // 2021 (8d9c6977-cbae-5f91-8a0a-a0740b004959)
+  {
+    year: 2021,
+    baseExamId: "8d9c6977-cbae-5f91-8a0a-a0740b004959",
+    subject_id: 2,
+    label: "Physiopathologie",
+    from: 0,
+    to: 12,
+  },
+  {
+    year: 2021,
+    baseExamId: "8d9c6977-cbae-5f91-8a0a-a0740b004959",
+    subject_id: 1,
+    label: "Biochimie",
+    from: 13,
+    to: 22,
+  },
+  {
+    year: 2021,
+    baseExamId: "8d9c6977-cbae-5f91-8a0a-a0740b004959",
+    subject_id: 5,
+    label: "Radiologie",
+    from: 23,
+    to: 27,
+  },
+  {
+    year: 2021,
+    baseExamId: "8d9c6977-cbae-5f91-8a0a-a0740b004959",
+    subject_id: 3,
+    label: "Sémiologie",
+    from: 28,
+    to: 59,
+  },
+];
+
+const olderSubjectExams: MedicalExam[] = OLDER_EXAM_SLICES.map((slice, idx) => {
+  const baseQs = baseQuestionsByExamMap[slice.baseExamId] ?? [];
+  const rawSliced = baseQs.slice(slice.from, slice.to + 1);
+  const examId = `exam-${slice.year}-subject-${slice.subject_id}`;
+  const qs = rawSliced.map((q, qIdx) => ({
+    ...q,
+    pos: qIdx + 1,
+    exam_id: examId,
+    subject_id: slice.subject_id,
+  }));
+  baseQuestionsByExamMap[examId] = qs;
+  return {
+    id: examId,
+    title: `${slice.label} — Examen ${slice.year}`,
+    unit: `${slice.label} (${slice.year})`,
+    year: slice.year,
+    source_file: "CopyWall-Pdf_UEI_01.pdf",
+    sort: 100 + idx,
+    n: qs.length,
+    subject_label: `${slice.label} (${qs.length} QCM)`,
+    is_subject_exam: true,
+    subject_id: slice.subject_id,
+    exam_subjects: [{ subject_id: slice.subject_id }],
+  };
+});
+
+const examsList: MedicalExam[] = [
+  exam2025Full,
+  ...existingExamsNormalized,
+  ...exam2025SubjectExams,
+  ...olderSubjectExams,
+].sort((a, b) => b.year - a.year || a.sort - b.sort);
 
 const questionsMap = baseQuestionsMap;
 const questionsByExamMap = baseQuestionsByExamMap;
@@ -232,9 +469,15 @@ const keysMap = baseKeysMap;
 
 import { getKeyOverride, getQuestionOverride } from "./questionOverrides";
 
-export function normalizeExamTitle(exam: { title: string; year: number; unit?: string | null }) {
+export function normalizeExamTitle(exam: {
+  title: string;
+  year?: number;
+  unit?: string | null;
+  is_subject_exam?: boolean;
+}) {
+  if (exam.is_subject_exam || exam.title.includes("— Examen")) return exam.title;
   if (exam.title.includes(UNIFIED_EXAM_NAME)) return exam.title;
-  return `${UNIFIED_EXAM_NAME} — ${exam.year}`;
+  return `${UNIFIED_EXAM_NAME} — ${exam.year ?? 2025}`;
 }
 
 function applyQuestionOverride(q: Question): Question {

@@ -42,7 +42,7 @@ function ExamIntro() {
     queryKey: ["exam-intro", examId],
     queryFn: async () => {
       const bundled = getBundledExam(examId);
-      if (examId.startsWith("exam-uei1-2025") && bundled.exam) {
+      if (examId.startsWith("exam-") && bundled.exam) {
         return {
           exam: bundled.exam,
           count: bundled.questions.length,
@@ -107,7 +107,7 @@ function ExamIntro() {
       }
 
       let attemptId: string | null = null;
-      if (!examId.startsWith("exam-uei1-2025")) {
+      if (!examId.startsWith("exam-")) {
         try {
           const { data: id, error } = await supabase.rpc("start_attempt", { _exam: examId });
           if (!error && id) attemptId = String(id);
@@ -160,10 +160,18 @@ function ExamIntro() {
 
   const { exam } = data;
   const locked = !heartStatus.canPlay;
+  const isSubject = Boolean(
+    ("is_subject_exam" in exam && (exam as { is_subject_exam?: boolean }).is_subject_exam) ||
+    exam.title.includes("— Examen"),
+  );
 
   return (
     <AppShell>
-      <PageTitle title={exam.title} ar="اختبار شامل (60 دقيقة)" />
+      <PageTitle
+        title={exam.title}
+        ar={isSubject ? "امتحان المادة (60 دقيقة)" : "اختبار شامل (60 دقيقة)"}
+        sub={isSubject ? `اختبار مخصص لمادة ${exam.title} (${data.count} QCM)` : undefined}
+      />
       <div className="card-game space-y-4 p-6">
         <div className="grid grid-cols-3 gap-3 text-center">
           <Stat label="Questions" value={String(data.count)} />
@@ -175,7 +183,11 @@ function ExamIntro() {
         </div>
 
         <ul className="list-disc space-y-1 pl-5 text-sm text-muted-foreground">
-          <li>الاختبار يشمل جميع المواد في مدة 60 دقيقة (soumission automatique à 00:00).</li>
+          <li>
+            {isSubject
+              ? `امتحان خاص بمادة ${exam.title} فقط (${data.count} سؤال) وتبقى الحلول والتقييم مخفية حتى إنهاء المحاولة.`
+              : "الاختبار يشمل جميع المواد في مدة 60 دقيقة (soumission automatique à 00:00)."}
+          </li>
           <li>لديك قلبان (محاولتان ❤️❤️) وتُستهلك محاولة واحدة عند بدء الاختبار.</li>
           <li>عند نفاد القلوب، يمكنك تجديدها فوراً من صفحة الأذكار (حتى 5 قلوب كحد أقصى).</li>
         </ul>
