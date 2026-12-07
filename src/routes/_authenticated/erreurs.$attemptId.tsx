@@ -8,6 +8,8 @@ import { Practice } from "@/components/Practice";
 import { Button } from "@/components/ui/button";
 import type { Question } from "@/lib/queries";
 import { AiExplain } from "@/components/AiExplain";
+import { StarQuestionButton } from "@/components/StarQuestionButton";
+import { ClinicalMistakesSummary } from "@/components/ClinicalMistakesSummary";
 import { evaluateQuestionAnswer, getBundledExam, getBundledKey } from "@/lib/medicalData";
 import {
   getKeyOverride,
@@ -110,6 +112,26 @@ function Erreurs() {
         ar="أخطائي"
         sub={`${wrong.length} question(s) fausse(s) ou sans réponse`}
       />
+
+      {wrong.length > 0 && (
+        <div className="mb-6">
+          <ClinicalMistakesSummary
+            mistakes={wrong.map((r) => ({
+              questionId: r.question_id,
+              pos: r.pos,
+              stem: r.stem,
+              caseText: r.case_text,
+              selected: (r.selected as string[]) ?? [],
+              official: r.official ?? [],
+              explanation: r.explanation,
+              note: r.note,
+            }))}
+            score={Math.max(0, 20 - wrong.length)}
+            total={data?.length || 20}
+          />
+        </div>
+      )}
+
       {wrong.length > 0 && (
         <Button onClick={() => setRetry(!retry)} className="mb-4">
           {retry ? "Voir la correction" : "Rejouer mes erreurs"}
@@ -140,17 +162,30 @@ function Erreurs() {
                     {r.case_text}
                   </div>
                 )}
-                <div className="mb-2 flex items-center gap-2">
-                  <span className="rounded-lg bg-primary-soft px-2 py-0.5 text-xs font-bold text-primary">
-                    Q{r.pos}
-                  </span>
-                  <span
-                    className={`rounded-full px-2 py-0.5 text-xs font-semibold ${
-                      sel.length ? "bg-destructive/15 text-destructive" : "bg-muted"
-                    }`}
-                  >
-                    {sel.length ? "Fausse" : "Sans réponse"}
-                  </span>
+                <div className="mb-2 flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <span className="rounded-lg bg-primary-soft px-2 py-0.5 text-xs font-bold text-primary">
+                      Q{r.pos}
+                    </span>
+                    <span
+                      className={`rounded-full px-2 py-0.5 text-xs font-semibold ${
+                        sel.length ? "bg-destructive/15 text-destructive" : "bg-muted"
+                      }`}
+                    >
+                      {sel.length ? "Fausse" : "Sans réponse"}
+                    </span>
+                  </div>
+                  <StarQuestionButton
+                    questionId={r.question_id}
+                    question={{
+                      id: r.question_id,
+                      stem: r.stem,
+                      case_text: r.case_text,
+                      options: r.options as { key: string; text: string }[],
+                      pos: r.pos,
+                    }}
+                    size="sm"
+                  />
                 </div>
                 <p className="whitespace-pre-line font-medium">{r.stem}</p>
                 <div className="mt-3 space-y-1.5">

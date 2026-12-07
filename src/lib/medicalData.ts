@@ -578,37 +578,118 @@ export function evaluateQuestionAnswer(
   };
 }
 
-export function recordQuestionMistake(questionId: string, isCorrect: boolean) {
-  if (typeof window === "undefined") return;
-  const raw = localStorage.getItem("doctorz_mistakes") || "[]";
-  let mistakes: string[] = [];
+export type StoredMistakeRecord = {
+  questionId: string;
+  wrongCount: number;
+  firstWrongAt: string;
+  lastWrongAt: string;
+  correctedAt: string | null;
+  lastSelected?: string[];
+};
+
+export function recordQuestionMistake(
+  questionId: string,
+  isCorrect: boolean,
+  lastSelected?: string[],
+) {
+  if (typeof window === "undefined" || !questionId) return;
+
+  // 1. Maintain doctorz_mistakes string[] for backward compatibility
   try {
-    mistakes = JSON.parse(raw);
+    const raw = localStorage.getItem("doctorz_mistakes") || "[]";
+    let mistakes: string[] = JSON.parse(raw);
+    if (!Array.isArray(mistakes)) mistakes = [];
+    if (!isCorrect) {
+      if (!mistakes.includes(questionId)) mistakes.push(questionId);
+    } else {
+      mistakes = mistakes.filter((id) => id !== questionId);
+    }
+    localStorage.setItem("doctorz_mistakes", JSON.stringify(mistakes));
   } catch {
-    mistakes = [];
+    // ignore
   }
 
-  if (!isCorrect) {
-    if (!mistakes.includes(questionId)) {
-      mistakes.push(questionId);
+  // 2. Maintain rich doctorz_mistakes_v2 map
+  try {
+    const rawV2 = localStorage.getItem("doctorz_mistakes_v2") || "{}";
+    const map: Record<string, StoredMistakeRecord> = JSON.parse(rawV2);
+    const now = new Date().toISOString();
+    const existing = map[questionId];
+
+    if (isCorrect) {
+      if (existing) {
+        existing.correctedAt = now;
+      }
+    } else {
+      map[questionId] = {
+        questionId,
+        wrongCount: (existing?.wrongCount ?? 0) + 1,
+        firstWrongAt: existing?.firstWrongAt ?? now,
+        lastWrongAt: now,
+        correctedAt: null,
+        ...(lastSelected ? { lastSelected } : {}),
+      };
     }
-  } else {
-    mistakes = mistakes.filter((id) => id !== questionId);
+    localStorage.setItem("doctorz_mistakes_v2", JSON.stringify(map));
+  } catch {
+    // ignore
   }
-  localStorage.setItem("doctorz_mistakes", JSON.stringify(mistakes));
+}
+
+export function removeQuestionMistake(questionId: string) {
+  if (typeof window === "undefined" || !questionId) return;
+  try {
+    const raw = localStorage.getItem("doctorz_mistakes") || "[]";
+    let mistakes: string[] = JSON.parse(raw);
+    if (Array.isArray(mistakes)) {
+      mistakes = mistakes.filter((id) => id !== questionId);
+      localStorage.setItem("doctorz_mistakes", JSON.stringify(mistakes));
+    }
+
+    const rawV2 = localStorage.getItem("doctorz_mistakes_v2") || "{}";
+    const map: Record<string, StoredMistakeRecord> = JSON.parse(rawV2);
+    delete map[questionId];
+    localStorage.setItem("doctorz_mistakes_v2", JSON.stringify(map));
+  } catch {
+    // ignore
+  }
+}
+
+export function clearAllQuestionMistakes() {
+  if (typeof window === "undefined") return;
+  try {
+    localStorage.removeItem("doctorz_mistakes");
+    localStorage.removeItem("doctorz_mistakes_v2");
+  } catch {
+    // ignore
+  }
 }
 
 export function getStoredMistakeQuestions(): Question[] {
   if (typeof window === "undefined") return [];
-  const raw = localStorage.getItem("doctorz_mistakes") || "[]";
-  let ids: string[] = [];
+  const ids = new Set<string>();
+
   try {
-    ids = JSON.parse(raw);
+    const rawV2 = localStorage.getItem("doctorz_mistakes_v2") || "{}";
+    const map: Record<string, StoredMistakeRecord> = JSON.parse(rawV2);
+    Object.values(map).forEach((m) => {
+      if (!m.correctedAt) ids.add(m.questionId);
+    });
   } catch {
-    ids = [];
+    // ignore
   }
-  return ids
-    .map((id) => questionsMap[id])
-    .filter((q): q is Question => Boolean(q))
-    .map(applyQuestionOverride);
+
+  try {
+    const raw = localStorage.getItem("doctorz_mistakes") || "[]";
+    const list: string[] = JSON.parse(raw);
+    if (Array.isArray(list)) {
+      list.forEach((id) => ids.add(id));
+    }
+  } catch {
+    // ignore
+  }
+
+  return Array.from(ids)
+    .map((id) => getBundledQuestion(id))
+    .filter((q): q is Question => Boolean(q));
 }

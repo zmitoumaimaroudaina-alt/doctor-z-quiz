@@ -8,6 +8,9 @@ import { Textarea } from "@/components/ui/textarea";
 import { getClientAuthToken } from "@/lib/authToken";
 import { pageMetadata } from "@/lib/metadata";
 import { play } from "@/lib/sound";
+import { StarQuestionButton } from "@/components/StarQuestionButton";
+import { ClinicalMistakesSummary } from "@/components/ClinicalMistakesSummary";
+import { recordQuestionMistake } from "@/lib/medicalData";
 
 export const Route = createFileRoute("/_authenticated/mes-cours")({
   head: () =>
@@ -454,9 +457,10 @@ export function MyLessons() {
 function LessonQuizCard({ quiz, onDelete }: { quiz: SavedQuiz; onDelete: () => void }) {
   const [open, setOpen] = useState(false);
   const [ans, setAns] = useState<Record<number, string[]>>({});
-  const [done, setDone] = useState(false);
+  const [validatedMap, setValidatedMap] = useState<Record<number, boolean>>({});
 
   function toggleOption(qIdx: number, optKey: string) {
+    if (validatedMap[qIdx]) return;
     play("select");
     setAns((prev) => {
       const current = prev[qIdx] || [];
@@ -470,11 +474,51 @@ function LessonQuizCard({ quiz, onDelete }: { quiz: SavedQuiz; onDelete: () => v
     });
   }
 
+  function validateQuestion(qIdx: number) {
+    const chosen = ans[qIdx] || [];
+    if (!chosen.length) {
+      toast.warning("يرجى اختيار إجابة أولاً قبل التأكيد!");
+      return;
+    }
+    const q = quiz.questions[qIdx];
+    const isQCorrect = [...chosen].sort().join() === [...q.correct].sort().join();
+    setValidatedMap((prev) => ({ ...prev, [qIdx]: true }));
+    play(isQCorrect ? "correct" : "wrong");
+
+    const qSyntheticId = `${quiz.id}-q${qIdx + 1}`;
+    recordQuestionMistake(qSyntheticId, isQCorrect, chosen);
+  }
+
+  function validateAll() {
+    const nextVal: Record<number, boolean> = { ...validatedMap };
+    quiz.questions.forEach((q, i) => {
+      nextVal[i] = true;
+      const chosen = ans[i] || [];
+      const isCorrect = [...chosen].sort().join() === [...q.correct].sort().join();
+      recordQuestionMistake(`${quiz.id}-q${i + 1}`, isCorrect, chosen);
+    });
+    setValidatedMap(nextVal);
+    play("reveal");
+  }
+
+  const validatedCount = Object.keys(validatedMap).filter((k) => validatedMap[+k]).length;
+  const isAllValidated = quiz.questions.length > 0 && validatedCount === quiz.questions.length;
+
   const score = quiz.questions.filter((q, i) => {
+    if (!validatedMap[i]) return false;
     const selected = [...(ans[i] ?? [])].sort().join();
     const correct = [...q.correct].sort().join();
     return selected === correct;
   }).length;
+
+  const wrongQuestions = quiz.questions
+    .map((q, i) => ({ q, i }))
+    .filter(({ q, i }) => {
+      if (!validatedMap[i]) return false;
+      const selected = [...(ans[i] ?? [])].sort().join();
+      const correct = [...q.correct].sort().join();
+      return selected !== correct;
+    });
 
   return (
     <article className="card-game p-5 shadow-sm border border-border/80 transition-all">
@@ -523,9 +567,9 @@ function LessonQuizCard({ quiz, onDelete }: { quiz: SavedQuiz; onDelete: () => v
               play("click");
               setOpen(!open);
             }}
-            className="rounded-xl text-xs"
+            className="rounded-xl text-xs font-semibold"
           >
-            {open ? "إخفاء الأسئلة" : "حل الكويز ✍️"}
+            {open ? "إخفاء الأسئلة" : "حل الكويز الفوري ✍️"}
           </Button>
           <button
             type="button"
@@ -540,46 +584,82 @@ function LessonQuizCard({ quiz, onDelete }: { quiz: SavedQuiz; onDelete: () => v
 
       {open && (
         <div className="mt-4 space-y-6 animate-pop">
+          <div className="flex items-center justify-between bg-primary-soft/40 px-3.5 py-2 rounded-xl text-xs font-medium text-primary">
+            <span>⚡ تصحيح فوري بعد كل سؤال مع تفسير الحل والنجمة ⭐ لحفظه في اهتماماتك</span>
+            <span>
+              {validatedCount} / {quiz.questions.length} تم تصحيحها
+            </span>
+          </div>
+
           {quiz.questions.map((q, qIdx) => {
-            const isQCorrect =
-              [...(ans[qIdx] ?? [])].sort().join() === [...q.correct].sort().join();
+            const isValidated = !!validatedMap[qIdx];
+            const chosen = ans[qIdx] || [];
+            const isQCorrect = [...chosen].sort().join() === [...q.correct].sort().join();
+            const qSyntheticId = `${quiz.id}-q${qIdx + 1}`;
+
             return (
-              <div key={qIdx} className="rounded-2xl border border-border/70 p-4 bg-muted/20">
+              <div
+                key={qIdx}
+                className={`rounded-2xl border p-4.5 transition-all space-y-3 ${
+                  isValidated
+                    ? isQCorrect
+                      ? "border-success/40 bg-success/5"
+                      : "border-destructive/40 bg-destructive/5"
+                    : "border-border/70 bg-muted/20"
+                }`}
+              >
                 <div className="flex items-start justify-between gap-2">
-                  <p className="font-semibold text-sm leading-relaxed text-foreground">{q.stem}</p>
-                  {done && (
+                  <div className="flex items-center gap-2">
+                    <span className="rounded-lg bg-primary-soft px-2.5 py-1 text-xs font-bold text-primary">
+                      Q{qIdx + 1}
+                    </span>
+                    <StarQuestionButton
+                      questionId={qSyntheticId}
+                      question={{
+                        id: qSyntheticId,
+                        stem: q.stem,
+                        case_text: null,
+                        options: q.options,
+                        pos: qIdx + 1,
+                      }}
+                      size="sm"
+                    />
+                  </div>
+                  {isValidated && (
                     <span
-                      className={`text-xs font-bold px-2 py-0.5 rounded-full ${
+                      className={`text-xs font-bold px-2.5 py-1 rounded-full ${
                         isQCorrect
                           ? "bg-success/20 text-success"
                           : "bg-destructive/20 text-destructive"
                       }`}
                     >
-                      {isQCorrect ? "✅ صحيح" : "❌ خطأ"}
+                      {isQCorrect ? "✅ إجابة صحيحة" : "❌ إجابة خاطئة"}
                     </span>
                   )}
                 </div>
 
+                <p className="font-semibold text-sm leading-relaxed text-foreground">{q.stem}</p>
+
                 <div className="mt-3 space-y-1.5">
                   {q.options.map((opt) => {
-                    const isSelected = ans[qIdx]?.includes(opt.key);
+                    const isSelected = chosen.includes(opt.key);
                     const isCorrectOpt = q.correct.includes(opt.key);
 
                     let style = "border-border/70 bg-card hover:bg-muted/60";
                     if (isSelected)
                       style = "border-primary bg-primary-soft text-primary font-bold shadow-sm";
-                    if (done) {
+                    if (isValidated) {
                       if (isCorrectOpt)
-                        style = "border-success bg-success/15 text-success-foreground font-bold";
+                        style = "border-success bg-success/20 text-success-foreground font-bold";
                       else if (isSelected && !isCorrectOpt)
                         style =
-                          "border-destructive bg-destructive/15 text-destructive font-semibold";
+                          "border-destructive bg-destructive/20 text-destructive font-semibold";
                     }
 
                     return (
                       <button
                         key={opt.key}
-                        disabled={done}
+                        disabled={isValidated}
                         onClick={() => toggleOption(qIdx, opt.key)}
                         className={`w-full rounded-xl border p-2.5 text-left text-xs sm:text-sm transition-all flex items-center gap-2 ${style}`}
                       >
@@ -587,60 +667,104 @@ function LessonQuizCard({ quiz, onDelete }: { quiz: SavedQuiz; onDelete: () => v
                           {opt.key}
                         </span>
                         <span className="flex-1">{opt.text}</span>
-                        {done && isCorrectOpt && (
-                          <span className="text-success text-xs">✓ صحيح</span>
+                        {isValidated && isCorrectOpt && (
+                          <span className="text-success text-xs font-bold">✓ صحيح</span>
+                        )}
+                        {isValidated && isSelected && !isCorrectOpt && (
+                          <span className="text-destructive text-xs font-bold">✗ خطأ</span>
                         )}
                       </button>
                     );
                   })}
                 </div>
 
-                {done && (
-                  <div className="mt-3 rounded-xl bg-card border border-border/80 p-3 text-xs leading-relaxed text-muted-foreground">
-                    <span className="font-bold text-foreground block mb-1">
-                      💡 التفسير الطبي للحل (Explication) :
-                    </span>
-                    {q.explanation}
+                {/* Per question instant validation button */}
+                {!isValidated ? (
+                  <div className="pt-2 flex justify-end">
+                    <Button
+                      size="sm"
+                      disabled={!chosen.length}
+                      onClick={() => validateQuestion(qIdx)}
+                      className="rounded-xl text-xs font-bold bg-primary text-primary-foreground shadow-sm hover:brightness-105 active:scale-95"
+                    >
+                      تأكيد إجابة هذا السؤال ومعرفة الحل الفوري 🎯
+                    </Button>
+                  </div>
+                ) : (
+                  <div className="mt-3 rounded-xl bg-card border border-border/80 p-3 text-xs leading-relaxed animate-pop">
+                    <div className="flex items-center gap-2 mb-1.5">
+                      <span className="font-bold text-foreground">
+                        💡 التفسير الطبي للحل (Explication) :
+                      </span>
+                      <span className="text-success font-bold text-xs">
+                        (الإجابة الرسمية: {q.correct.join(", ")})
+                      </span>
+                    </div>
+                    <p className="text-muted-foreground whitespace-pre-line">{q.explanation}</p>
                   </div>
                 )}
               </div>
             );
           })}
 
+          {/* Footer bar with score and validation control */}
           <div className="flex flex-wrap items-center justify-between gap-3 pt-3 border-t border-border">
-            {done ? (
-              <div className="flex items-center gap-3">
-                <span className="font-display text-2xl font-bold text-primary">
-                  النتيجة : {score} / {quiz.questions.length}
-                </span>
+            <div className="flex items-center gap-3">
+              <span className="font-display text-xl font-bold text-primary">
+                النتيجة : {score} / {validatedCount || quiz.questions.length}
+              </span>
+              {validatedCount > 0 && (
                 <span className="text-xs text-muted-foreground">
-                  ({Math.round((score / quiz.questions.length) * 100)}%)
+                  ({Math.round((score / Math.max(1, validatedCount)) * 100)}%)
                 </span>
+              )}
+            </div>
+
+            <div className="flex items-center gap-2">
+              {!isAllValidated && (
                 <Button
                   size="sm"
-                  variant="outline"
-                  onClick={() => {
-                    play("click");
-                    setAns({});
-                    setDone(false);
-                  }}
-                  className="rounded-xl text-xs ml-2"
+                  variant="secondary"
+                  onClick={validateAll}
+                  className="rounded-xl text-xs font-semibold"
                 >
-                  إعادة المحاولة 🔄
+                  تأكيد وتصحيح كل الأسئلة المتبقية 📋
                 </Button>
-              </div>
-            ) : (
+              )}
               <Button
+                size="sm"
+                variant="outline"
                 onClick={() => {
-                  setDone(true);
-                  play(score >= quiz.questions.length / 2 ? "best" : "reveal");
+                  play("click");
+                  setAns({});
+                  setValidatedMap({});
                 }}
-                className="rounded-xl px-6 font-semibold shadow-pop hover:brightness-105 active:scale-95"
+                className="rounded-xl text-xs"
               >
-                تصحيح الإجابات (Valider mes réponses) 🎯
+                إعادة المحاولة 🔄
               </Button>
-            )}
+            </div>
           </div>
+
+          {/* Distinctive mistakes and clinical pearls summary when finished */}
+          {isAllValidated && (
+            <div className="pt-2">
+              <ClinicalMistakesSummary
+                mistakes={wrongQuestions.map(({ q, i }) => ({
+                  questionId: `${quiz.id}-q${i + 1}`,
+                  pos: i + 1,
+                  stem: q.stem,
+                  caseText: null,
+                  selected: ans[i] || [],
+                  official: q.correct,
+                  explanation: q.explanation,
+                  note: `سؤال كويز مولد: ${quiz.title}`,
+                }))}
+                score={(score / quiz.questions.length) * 20}
+                total={quiz.questions.length}
+              />
+            </div>
+          )}
         </div>
       )}
     </article>

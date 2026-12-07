@@ -1,4 +1,5 @@
 import type { Option, Question } from "@/lib/queries";
+import { StarQuestionButton } from "@/components/StarQuestionButton";
 
 export function MistakeBadge({ m }: { m?: { corrected_at: string | null } | undefined }) {
   if (!m) return null;
@@ -48,12 +49,15 @@ export function QuestionCard({
         </div>
       )}
 
-      <div className="mb-3 flex flex-wrap items-start justify-between gap-2">
-        <span className="rounded-lg bg-primary-soft px-2 py-0.5 text-xs font-bold text-primary">
-          Q{index}
-        </span>
+      <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+        <div className="flex items-center gap-2">
+          <span className="rounded-lg bg-primary-soft px-2 py-0.5 text-xs font-bold text-primary">
+            Q{index}
+          </span>
+          <StarQuestionButton questionId={q.id} question={q} size="sm" />
+        </div>
 
-        <div className="flex gap-1">
+        <div className="flex items-center gap-1.5">
           <MistakeBadge m={mistake} />
           {q.needs_review && (
             <span className="rounded-full bg-warning/30 px-2 py-0.5 text-[10px]">À vérifier</span>

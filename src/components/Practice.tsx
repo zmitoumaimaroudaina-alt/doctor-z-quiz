@@ -4,6 +4,8 @@ import { supabase } from "@/integrations/supabase/client";
 import { QuestionCard } from "./QuestionCard";
 import { Avatar } from "./Avatar";
 import { AiExplain } from "./AiExplain";
+import { StarQuestionButton } from "./StarQuestionButton";
+import { ClinicalMistakesSummary } from "./ClinicalMistakesSummary";
 import { Button } from "@/components/ui/button";
 import { useMe } from "@/hooks/useMe";
 import { fetchMistakesFor, type Option, type Question } from "@/lib/queries";
@@ -454,6 +456,23 @@ export function Practice({
           </div>
         </section>
 
+        {reviewItems.length > 0 && (
+          <ClinicalMistakesSummary
+            mistakes={wrongItems.map((r) => ({
+              questionId: r.questionId,
+              pos: r.pos,
+              stem: r.stem,
+              caseText: r.case_text,
+              selected: r.selected,
+              official: r.official,
+              explanation: r.explanation,
+              note: r.note,
+            }))}
+            score={liveScore20}
+            total={reviewItems.length}
+          />
+        )}
+
         {/* Full Solutions & Errors Review */}
         <section className="space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
@@ -501,21 +520,34 @@ export function Practice({
                     {r.case_text}
                   </div>
                 )}
-                <div className="mb-2 flex items-center gap-2">
-                  <span className="rounded-lg bg-primary-soft px-2 py-0.5 text-xs font-bold text-primary">
-                    Q{r.pos}
-                  </span>
-                  <span
-                    className={`rounded-full px-2 py-0.5 text-xs font-semibold ${
-                      r.correct
-                        ? "bg-success/15 text-success"
-                        : r.selected.length
-                          ? "bg-destructive/15 text-destructive"
-                          : "bg-muted text-muted-foreground"
-                    }`}
-                  >
-                    {r.correct ? "✅ إجابة صحيحة" : r.selected.length ? "❌ خطأ" : "⏭ بدون إجابة"}
-                  </span>
+                <div className="mb-2 flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <span className="rounded-lg bg-primary-soft px-2 py-0.5 text-xs font-bold text-primary">
+                      Q{r.pos}
+                    </span>
+                    <span
+                      className={`rounded-full px-2 py-0.5 text-xs font-semibold ${
+                        r.correct
+                          ? "bg-success/15 text-success"
+                          : r.selected.length
+                            ? "bg-destructive/15 text-destructive"
+                            : "bg-muted text-muted-foreground"
+                      }`}
+                    >
+                      {r.correct ? "✅ إجابة صحيحة" : r.selected.length ? "❌ خطأ" : "⏭ بدون إجابة"}
+                    </span>
+                  </div>
+                  <StarQuestionButton
+                    questionId={r.questionId}
+                    question={{
+                      id: r.questionId,
+                      stem: r.stem,
+                      case_text: r.case_text,
+                      options: r.options,
+                      pos: r.pos,
+                    }}
+                    size="sm"
+                  />
                 </div>
                 <p className="whitespace-pre-line font-medium">{r.stem}</p>
                 <div className="mt-3 space-y-1.5">

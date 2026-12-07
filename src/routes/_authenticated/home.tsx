@@ -106,6 +106,12 @@ function Home() {
           sub="Rejoue tes anciennes erreurs"
         />
         <Tile
+          to="/mes-favoris"
+          icon="⭐"
+          title="اهتماماتي (Favoris)"
+          sub="الأسئلة المحفوظة بنجمة للعودة إليها"
+        />
+        <Tile
           to="/leaderboard"
           icon="🏆"
           title="Participants & Classement"
@@ -142,6 +148,7 @@ function Tile({
     | "/cours"
     | "/mes-cours"
     | "/mes-erreurs"
+    | "/mes-favoris"
     | "/leaderboard"
     | "/missions"
     | "/profile"

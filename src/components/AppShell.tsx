@@ -19,6 +19,7 @@ const NAV = [
   { to: "/examens", icon: "📝", label: "QCM Examens" },
   { to: "/cours", icon: "📚", label: "QCM par Cours" },
   { to: "/mes-erreurs", icon: "🔁", label: "QCM أخطائي السابقة", ar: true },
+  { to: "/mes-favoris", icon: "⭐", label: "اهتماماتي", ar: true },
   { to: "/renew-hearts", icon: "❤️", label: "تجديد القلوب", ar: true },
   { to: "/leaderboard", icon: "🏆", label: "Leaderboard" },
   { to: "/missions", icon: "🎯", label: "Missions" },

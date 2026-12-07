@@ -6,6 +6,8 @@ import { supabase } from "@/integrations/supabase/client";
 import { AppShell } from "@/components/AppShell";
 import { Avatar } from "@/components/Avatar";
 import { AiExplain } from "@/components/AiExplain";
+import { StarQuestionButton } from "@/components/StarQuestionButton";
+import { ClinicalMistakesSummary } from "@/components/ClinicalMistakesSummary";
 import { useMe } from "@/hooks/useMe";
 import { fmtTime } from "@/lib/game";
 import { evaluateQuestionAnswer, getBundledExam, getBundledKey } from "@/lib/medicalData";
@@ -294,6 +296,25 @@ function Results() {
       </div>
 
       {reviewRows.length > 0 && (
+        <div className="mt-6">
+          <ClinicalMistakesSummary
+            mistakes={wrongItems.map((r) => ({
+              questionId: r.question_id,
+              pos: r.pos,
+              stem: r.stem,
+              caseText: r.case_text,
+              selected: r.selected,
+              official: r.official,
+              explanation: r.explanation,
+              note: r.note,
+            }))}
+            score={score}
+            total={reviewRows.length}
+          />
+        </div>
+      )}
+
+      {reviewRows.length > 0 && (
         <section className="mt-6 space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <h2 className="font-display text-lg font-bold">
@@ -340,21 +361,34 @@ function Results() {
                     {r.case_text}
                   </div>
                 )}
-                <div className="mb-2 flex items-center gap-2">
-                  <span className="rounded-lg bg-primary-soft px-2 py-0.5 text-xs font-bold text-primary">
-                    Q{r.pos}
-                  </span>
-                  <span
-                    className={`rounded-full px-2 py-0.5 text-xs font-semibold ${
-                      r.ok
-                        ? "bg-success/15 text-success"
-                        : r.selected.length
-                          ? "bg-destructive/15 text-destructive"
-                          : "bg-muted text-muted-foreground"
-                    }`}
-                  >
-                    {r.ok ? "✅ إجابة صحيحة" : r.selected.length ? "❌ خطأ" : "⏭ بدون إجابة"}
-                  </span>
+                <div className="mb-2 flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <span className="rounded-lg bg-primary-soft px-2 py-0.5 text-xs font-bold text-primary">
+                      Q{r.pos}
+                    </span>
+                    <span
+                      className={`rounded-full px-2 py-0.5 text-xs font-semibold ${
+                        r.ok
+                          ? "bg-success/15 text-success"
+                          : r.selected.length
+                            ? "bg-destructive/15 text-destructive"
+                            : "bg-muted text-muted-foreground"
+                      }`}
+                    >
+                      {r.ok ? "✅ إجابة صحيحة" : r.selected.length ? "❌ خطأ" : "⏭ بدون إجابة"}
+                    </span>
+                  </div>
+                  <StarQuestionButton
+                    questionId={r.question_id}
+                    question={{
+                      id: r.question_id,
+                      stem: r.stem,
+                      case_text: r.case_text,
+                      options: r.options,
+                      pos: r.pos,
+                    }}
+                    size="sm"
+                  />
                 </div>
                 <p className="whitespace-pre-line font-medium">{r.stem}</p>
                 <div className="mt-3 space-y-1.5">
